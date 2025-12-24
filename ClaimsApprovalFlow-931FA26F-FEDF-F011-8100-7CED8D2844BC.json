@@ -1,0 +1,322 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_approvals": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "new_sharedapprovals_6120f"
+        },
+        "api": {
+          "name": "shared_approvals"
+        }
+      },
+      "shared_sharepointonline": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "new_sharedsharepointonline_0f0e4"
+        },
+        "api": {
+          "name": "shared_sharepointonline"
+        }
+      },
+      "shared_office365": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "new_sharedoffice365_fd193"
+        },
+        "api": {
+          "name": "shared_office365"
+        }
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        }
+      },
+      "triggers": {
+        "When_an_item_is_created": {
+          "recurrence": {
+            "interval": 3,
+            "frequency": "Minute"
+          },
+          "splitOn": "@triggerOutputs()?['body/value']",
+          "metadata": {
+            "operationMetadataId": "7e95ffd8-b963-46c4-8367-b7263360894e"
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "host": {
+              "connectionName": "shared_sharepointonline",
+              "operationId": "GetOnNewItems",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+            },
+            "parameters": {
+              "dataset": "https://techbullscoin.sharepoint.com/sites/EmployeeClaimsManagementSystem",
+              "table": "d6583715-17c7-404d-a3b7-df50f481eda0"
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        }
+      },
+      "actions": {
+        "Start_and_wait_for_an_approval": {
+          "runAfter": {
+            "Apply_to_each": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "5d764145-586c-4d45-99a1-d909f692e980"
+          },
+          "type": "OpenApiConnectionWebhook",
+          "inputs": {
+            "host": {
+              "connectionName": "shared_approvals",
+              "operationId": "StartAndWaitForAnApproval",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_approvals"
+            },
+            "parameters": {
+              "approvalType": "BasicAwaitAll",
+              "WebhookApprovalCreationInput/title": "Approval Flow",
+              "WebhookApprovalCreationInput/assignedTo": "@{variables('EmailId')};",
+              "WebhookApprovalCreationInput/enableNotifications": true,
+              "WebhookApprovalCreationInput/enableReassignment": true
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        },
+        "Initialize_variable": {
+          "runAfter": {},
+          "metadata": {
+            "operationMetadataId": "29591655-4af9-4648-85e9-2fb809c51463"
+          },
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "EmailId",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "Get_items": {
+          "runAfter": {
+            "Initialize_variable": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "818a1745-b315-4aac-806f-e95c4b589068"
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "host": {
+              "connectionName": "shared_sharepointonline",
+              "operationId": "GetItems",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+            },
+            "parameters": {
+              "dataset": "https://techbullscoin.sharepoint.com/sites/EmployeeClaimsManagementSystem",
+              "table": "3130a961-515e-48d0-8b10-4c105d5e969c",
+              "$filter": "Title eq '@{triggerOutputs()?['body/Department/Value']}'"
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        },
+        "Apply_to_each": {
+          "foreach": "@outputs('Get_items')?['body/value']",
+          "actions": {
+            "Select": {
+              "runAfter": {},
+              "metadata": {
+                "operationMetadataId": "fe4c760d-c9b4-4c6b-9143-1821d4fe145c"
+              },
+              "type": "Select",
+              "inputs": {
+                "from": "@items('Apply_to_each')?['Approvers']",
+                "select": "@item()?['Email']"
+              }
+            },
+            "Join_2": {
+              "runAfter": {
+                "Select": [
+                  "Succeeded"
+                ]
+              },
+              "metadata": {
+                "operationMetadataId": "674cad2d-e6f3-457f-89de-a96fc2e25c45"
+              },
+              "type": "Join",
+              "inputs": {
+                "from": "@body('Select')",
+                "joinWith": ";"
+              }
+            },
+            "Append_to_string_variable": {
+              "runAfter": {
+                "Join_2": [
+                  "Succeeded"
+                ]
+              },
+              "metadata": {
+                "operationMetadataId": "80807cf2-314f-4fdc-870f-9f0f7e9f8205"
+              },
+              "type": "AppendToStringVariable",
+              "inputs": {
+                "name": "EmailId",
+                "value": "@body('Join_2')"
+              }
+            }
+          },
+          "runAfter": {
+            "Get_items": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "b13a566d-7382-4f7e-9514-47e7ecf682b2"
+          },
+          "type": "Foreach"
+        },
+        "Condition": {
+          "actions": {
+            "Update_item": {
+              "runAfter": {},
+              "metadata": {
+                "operationMetadataId": "f7c763ac-5f99-4fce-8cc0-6f57bec2890c"
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_sharepointonline",
+                  "operationId": "PatchItem",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                },
+                "parameters": {
+                  "dataset": "https://techbullscoin.sharepoint.com/sites/EmployeeClaimsManagementSystem",
+                  "table": "d6583715-17c7-404d-a3b7-df50f481eda0",
+                  "id": "@triggerOutputs()?['body/ID']",
+                  "item/ClaimStatus": [
+                    {
+                      "Value": "Approved"
+                    }
+                  ]
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "Send_an_email_(V2)": {
+              "runAfter": {
+                "Update_item": [
+                  "Succeeded"
+                ]
+              },
+              "metadata": {
+                "operationMetadataId": "f8503330-8a48-46ab-bc99-2da02e1b3d3c"
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_office365",
+                  "operationId": "SendEmailV2",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                },
+                "parameters": {
+                  "emailMessage/To": "@outputs('Update_item')?['body/Author/Email']",
+                  "emailMessage/Subject": "Approval Confirmation for Your Claim Submission",
+                  "emailMessage/Body": "<p>Dear Employee,<br>\nYour claim has been successfully reviewed and approved. You may proceed with the next required steps.<br>\nIf you need any further assistance or clarification, please feel free to reach out.<br>\nThanks &amp; Regards,<br>\n@{outputs('Update_item')?['body/Department/Value']}.</p>",
+                  "emailMessage/From": "@variables('EmailId')",
+                  "emailMessage/Importance": "Normal"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            }
+          },
+          "runAfter": {
+            "Start_and_wait_for_an_approval": [
+              "Succeeded"
+            ]
+          },
+          "else": {
+            "actions": {
+              "Update_item_2": {
+                "runAfter": {},
+                "metadata": {
+                  "operationMetadataId": "0d2dd8fe-8ae1-4f7e-b963-d1dfb6d166aa"
+                },
+                "type": "OpenApiConnection",
+                "inputs": {
+                  "host": {
+                    "connectionName": "shared_sharepointonline",
+                    "operationId": "PatchItem",
+                    "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+                  },
+                  "parameters": {
+                    "dataset": "https://techbullscoin.sharepoint.com/sites/EmployeeClaimsManagementSystem",
+                    "table": "d6583715-17c7-404d-a3b7-df50f481eda0",
+                    "id": "@triggerOutputs()?['body/ID']",
+                    "item/ClaimStatus": [
+                      {
+                        "Value": "Rejected"
+                      }
+                    ]
+                  },
+                  "authentication": "@parameters('$authentication')"
+                }
+              },
+              "Send_an_email_(V2)_2": {
+                "runAfter": {
+                  "Update_item_2": [
+                    "Succeeded"
+                  ]
+                },
+                "metadata": {
+                  "operationMetadataId": "40b01145-f522-4ee9-a3cd-17a341210ebb"
+                },
+                "type": "OpenApiConnection",
+                "inputs": {
+                  "host": {
+                    "connectionName": "shared_office365",
+                    "operationId": "SendEmailV2",
+                    "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                  },
+                  "parameters": {
+                    "emailMessage/To": "@outputs('Update_item_2')?['body/Author/Email']",
+                    "emailMessage/Subject": "Claim Review Decision Notification",
+                    "emailMessage/Body": "<p>Dear Employee,<br>\nAfter careful review, your claim has not been approved at this time. The decision was made based on the provided information and current eligibility criteria.<br>\nIf you require further clarification or would like to discuss this in more detail, please feel free to reach out.<br>\nThanks &amp; Regards,<br>\n@{outputs('Update_item_2')?['body/Department/Value']}.</p>",
+                    "emailMessage/From": "@variables('EmailId')",
+                    "emailMessage/Importance": "Normal"
+                  },
+                  "authentication": "@parameters('$authentication')"
+                }
+              }
+            }
+          },
+          "expression": {
+            "contains": [
+              "@outputs('Start_and_wait_for_an_approval')?['body/outcome']",
+              "Approve"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "a5b80a5a-08d6-4d6f-8cda-d3d951c4378e"
+          },
+          "type": "If"
+        }
+      },
+      "outputs": {}
+    },
+    "templateName": ""
+  },
+  "schemaVersion": "1.0.0.0"
+}
